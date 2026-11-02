@@ -1,0 +1,130 @@
+# furbulator
+
+An emulator for the **Furby Connect** (Hasbro, 2016). It runs the toy's real firmware: both LCD eyes,
+speech and sound, the sensors, the sleep mask and its hidden personalities, the factory test mode,
+power-off and Bluetooth app commands including DLC uploads.
+
+![furbulator](docs/screenshot.png)
+
+- **Real firmware.** The GeneralPlus GPL162004A (unSP CPU) is emulated with its timers, interrupts,
+  DMA, NAND and SPI flash, SDRAM, DAC, ADC and graphics engine. The firmware boots from its own
+  internal ROM.
+- **Both eyes, sound, microphone.** Live audio; a live microphone or a WAV file as input.
+- **Inputs.** Antenna, tongue, tail, accelerometer (tilt, upside down, shake), sleep mask.
+- **Bluetooth.** A console that sends the official app's commands, with replies decoded (bluefluff
+  names). DLC upload, load and activate.
+- **Debugger.** CPU (registers, stepping, breakpoints), memory viewer/editor, I/O registers, firmware
+  state.
+- **ROM packs.** One `.fcrom` file holds everything the emulator needs. `furbulator-romc` builds one
+  from a NAND dump. A ready-made pack is attached to each release (see *Running*).
+
+See `NOTICE.md` for the disclaimer and third-party notices.
+
+## Building
+
+Needs CMake 3.16+ and a C++17 compiler. SDL2 is used if installed; otherwise the build downloads and
+compiles SDL2 2.30.9 by itself (internet needed once). Everything else is bundled.
+
+### Linux
+```
+sudo apt install build-essential cmake libsdl2-dev   # libsdl2-dev is optional
+cmake -S . -B build
+cmake --build build -j
+./build/furbulator
+```
+
+### Windows (Visual Studio)
+Install Visual Studio 2022 with "Desktop development with C++" (it includes CMake). Then, in a
+"Developer PowerShell for VS 2022":
+```
+cmake -S . -B build
+cmake --build build --config Release
+build\Release\furbulator.exe
+```
+Or open the folder in Visual Studio ("Open a local folder") and build `furbulator.exe`.
+
+### Windows (MSYS2 / MinGW-w64)
+```
+pacman -S mingw-w64-x86_64-gcc mingw-w64-x86_64-cmake mingw-w64-x86_64-ninja mingw-w64-x86_64-SDL2
+cmake -S . -B build -G Ninja
+cmake --build build
+```
+
+### Cross-compiling for Windows from Linux
+```
+sudo apt install g++-mingw-w64-x86-64-posix gcc-mingw-w64-x86-64-posix
+cmake -S . -B build-win -DCMAKE_TOOLCHAIN_FILE=cmake/mingw-w64-x86_64.cmake
+cmake --build build-win -j
+```
+The `.exe` files are self-contained (SDL2 and the C++ runtime are linked in).
+
+## Running
+
+Download `furby-connect.fcrom` from the [latest release](../../releases/latest) and put it in the
+`roms/` folder (before building, the build copies it next to the program; or next to the program
+itself). Or build your own pack from a NAND dump with `furbulator-romc` (below).
+
+```
+furbulator                       # uses roms/furby-connect.fcrom
+furbulator my-furby.fcrom        # another pack (or drag and drop it onto the window)
+```
+
+The Furby wakes up, talks and plays on its own. Like the real toy it falls asleep after about a minute
+without interaction and then switches itself off. Touch a sensor, tilt or shake it to wake it.
+
+Settings and window positions are saved per user (Linux `~/.local/share/furbulator/furbulator/`,
+Windows `%APPDATA%\furbulator\furbulator\`).
+
+### Controls
+
+| Key | Action |
+|---|---|
+| 1–4 | antenna (hold) |
+| 5 | tongue (hold) |
+| 6 | tail (hold) |
+| 7 | test contact (hold) |
+| U / arrows / K | upside down / tilt / shake |
+| N | noise into the microphone (hold) |
+| Z / P | sleep mask / cycle mask codes (personalities) |
+| D | the firmware's LCD debug menu |
+| R / Shift+R | reboot (keeps the Furby's memory) / reboot with fresh memory |
+| T / Shift+T | factory test mode A / test mode selection |
+| Space / F / Tab / S / M | pause / speed limit / engine view / screenshot / mute |
+| F1 / Ctrl+Q | key list / quit |
+
+Everything is also in the menus. **Tools → Bluetooth console** sends app commands and uploads DLCs.
+**Debug** has the CPU, memory, I/O and firmware-state windows.
+
+## ROM compiler
+
+`furbulator-romc` turns dumps into a `.fcrom` pack:
+
+```
+furbulator-romc NANDmainFLASH.BIN          # writes NANDmainFLASH.fcrom (drag a dump onto it on Windows)
+furbulator-romc build -o my.fcrom --nand NAND.BIN [--gamecode GameCode.bin | --spi spi.bin] [--rom rom.bin]
+furbulator-romc info my.fcrom              # list and verify
+furbulator-romc unpack my.fcrom outdir     # back to separate files
+```
+
+A NAND dump is enough on its own: the compiler reads `GameCode.bin` from the NAND's filesystem and
+recovers the internal ROM from the toy's save-slot memory dumps. The pack format is specified in
+`include/furby/rom_pack.h` (zlib-compressed sections with CRC-32 checks).
+
+## Accuracy
+
+The chip's documentation covers most hardware. The rest was worked out from the firmware and is
+labelled as such in the source:
+- the Bluetooth chip's side of its link to the main chip;
+- the eye panels' wiring;
+- the backlight polarity;
+- the sleep-mask readings;
+- the wake-up source after power-off.
+
+The motor controller (ears, eyelids, beak) is not emulated, so factory tests of the motor cannot
+pass. Graphics blending is not emulated. Speed is about real time on a 2011 desktop CPU.
+`docs/technical-notes.md` has the full research notes.
+
+## License
+
+furbulator's code is released under the MIT License (`LICENSE`). Bundled components and the included
+ROM pack have their own terms (`NOTICE.md`).
