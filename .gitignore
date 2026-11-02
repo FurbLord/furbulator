@@ -1,0 +1,11 @@
+build/
+# the ROM pack is a release download (README), not part of the repository
+roms/*.fcrom
+build-*/
+out/
+.vs/
+.vscode/
+*.user
+CMakeUserPresets.json
+# screenshots written by the emulator
+furbulator_*.ppm
