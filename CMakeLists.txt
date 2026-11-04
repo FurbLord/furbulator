@@ -70,6 +70,13 @@ add_library(imgui STATIC
 target_include_directories(imgui PUBLIC third_party/imgui third_party/imgui/backends)
 target_link_libraries(imgui PUBLIC ${FURBULATOR_SDL})
 
+# OpenBSD places its X11 headers in a different place.
+if(CMAKE_SYSTEM_NAME STREQUAL "OpenBSD")
+    target_include_directories(imgui PRIVATE
+        /usr/X11R6/include
+    )
+endif()
+
 # ---- the emulator ----
 add_executable(furbulator WIN32 apps/furbulator.cpp)  # WIN32: a GUI program on Windows (no console)
 target_link_libraries(furbulator PRIVATE furby imgui)
