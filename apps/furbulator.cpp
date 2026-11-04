@@ -209,11 +209,6 @@ const char* app_state_name(uint16_t s) {  // 0x4370, top-level main-loop state
   }
 }
 
-const char* personality_name(uint16_t p) {  // 0x4FDF; 1..6 from the sleep-mask table order
-  static const char* const kNames[7] = {"base", "Cat", "DJ", "Ninja", "Pirate", "Popstar", "Princess"};
-  return p < 7 ? kNames[p] : "?";
-}
-
 struct BleLogEntry {
   double t;
   int kind;  // 0 = sent by us, 1 = GeneralPlusListen from the firmware, 2 = request to the nRF
@@ -1104,7 +1099,7 @@ int main(int argc, char** argv) {
       std::string state = m.powered_off() ? "POWERED OFF" : trapped ? "TRAP" : paused ? "PAUSED" : "running";
       ImGui::Text("%s  t=%.1f s  %3.0f%%%s | mode %u %s | %s | personality %s%s%s%s", state.c_str(), m.seconds(),
                   speed * 100, set.realtime ? "" : " (unlimited)", mode, mode_name(mode), app_state_name(ram(0x4370)),
-                  personality_name(pers), mask >= 0 ? " | mask " : "", mask >= 0 ? FurbyMachine::sleep_mask_name(mask) : "",
+                  FurbyMachine::personality_name(pers), mask >= 0 ? " | mask " : "", mask >= 0 ? FurbyMachine::sleep_mask_name(mask) : "",
                   m.backlight() ? "" : " | backlight off");
       if (glitch_seen) {
         ImGui::SameLine();
@@ -1262,13 +1257,11 @@ int main(int argc, char** argv) {
         ImGui::SameLine();
         ImGui::Checkbox("Mic noise", &noise);
         ImGui::Separator();
-        int mi = mask < 0 ? 0 : (mask == 0 ? 1 : mask);
-        static const char* const kMaskItems[] = {"none", "sleep", "", "Princess", "Popstar", "Pirate", "Ninja", "DJ", "Cat"};
-        (void)kMaskItems;
-        const char* mask_items[] = {"none", "sleep", "Princess", "Popstar", "Pirate", "Ninja", "DJ", "Cat"};
-        int sel = mi == 0 ? 0 : (mi == 1 ? 1 : mi);
+        int sel = mask < 0 ? 0 : (mask <= 1 ? 1 : mask);
         ImGui::SetNextItemWidth(160);
-        if (ImGui::Combo("Sleep mask", &sel, mask_items, 8)) fit_mask(sel == 0 ? -1 : (sel == 1 ? 0 : sel));
+        if (ImGui::Combo("Sleep mask", &sel, [](void*, int row) {
+              return FurbyMachine::sleep_mask_name(row == 0 ? -1 : (row == 1 ? 0 : row));
+            }, nullptr, 8)) fit_mask(sel == 0 ? -1 : (sel == 1 ? 0 : sel));
         ImGui::Separator();
         if (ImGui::Button("Reboot")) reboot(true);
         ImGui::SameLine();
@@ -1607,7 +1600,7 @@ int main(int argc, char** argv) {
         const uint16_t mode = ram(0x53FC);
         ImGui::Text("Mode (0x53FC)            %u  %s", mode, mode_name(mode));
         ImGui::Text("App state (0x4370)       %u  %s", ram(0x4370), app_state_name(ram(0x4370)));
-        ImGui::Text("Personality (0x4FDF)     %u  %s", ram(0x4FDF), personality_name(ram(0x4FDF)));
+        ImGui::Text("Personality (0x4FDF)     %u  %s", ram(0x4FDF), FurbyMachine::personality_name(ram(0x4FDF)));
         const uint32_t rtc = uint32_t(ram(0x549E)) | uint32_t(ram(0x549F)) << 16;
         const uint32_t last = uint32_t(ram(0x4F77)) | uint32_t(ram(0x4F78)) << 16;
         ImGui::Text("RTC (0x549E)             %.1f s", rtc / 2.0);

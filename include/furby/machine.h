@@ -127,7 +127,8 @@ class FurbyMachine {
   // IOE15 reads high while a mask is fitted; the firmware then drives IOA14 / IOA15 in turn and
   // averages ADC line-in channel 0 for each. The mask's resistor chain sets the two readings,
   // which select an entry of the firmware's table: 0/1 = sleep, 2..7 = personality 6..1
-  // (Princess, Popstar, Pirate, Ninja, DJ, Cat - order from the fan wiki's voltage table).
+  // (Popstar, Cat, Pirate, Ninja, Princess, DJ). Names follow the firmware's asset
+  // table at 0x09779A (26 words per personality), not the order of a voltage list.
   // -1 = no mask.
   void set_sleep_mask(int entry);
   // Power: the nRF cuts the GP's supply when the firmware sends link request 0D (inferred,
@@ -145,6 +146,8 @@ class FurbyMachine {
   bool static_glitch_active() { return (sequence_pointer() >> 16) > 0x03FF; }
   bool backlight() const { return (gpio.dir(1) & 0x2000) && (gpio.pins(1) & 0x2000); }
   int sleep_mask() const { return sleep_mask_; }
+  // Firmware personality IDs (0x4FDF), shared by GUI and mask labels.
+  static const char* personality_name(uint16_t personality);
   static const char* sleep_mask_name(int entry);
 
   // Last frame sent to each eye panel: [0] = selected by IOC5, [1] = by IOC9.

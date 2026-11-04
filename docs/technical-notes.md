@@ -347,22 +347,27 @@ conversions of line-in channel 0 three times: with IOA14/IOA15 both released (mu
 IOA14 driven low (reading A) and with IOA15 driven low (reading B). The pair is matched (top byte ±2)
 against the table at `0x09C849`:
 
-| Entry | A | B | Result | Name (order of the wiki's voltage table) |
+| Entry | A | B | Result | Name (firmware asset table) |
 |---|---|---|---|---|
 | 0, 1 | `1C00`, `3800` | `A100` | sleep | Sleep, Sleep (backup) |
-| 2 | `6200` | `A000` | personality 6 | Princess |
-| 3 | `8000` | `9F00` | 5 | Popstar |
+| 2 | `6200` | `A000` | personality 6 | Popstar |
+| 3 | `8000` | `9F00` | 5 | Cat |
 | 4 | `9B00` | `9B00` | 4 | Pirate (the only A = B pair; the wiki's Pirate is also equal) |
 | 5 | `B100` | `9700` | 3 | Ninja |
-| 6 | `C700` | `9400` | 2 | DJ |
-| 7 | `E300` | `9100` | 1 | Cat |
+| 6 | `C700` | `9400` | 2 | Princess |
+| 7 | `E300` | `9100` | 1 | DJ |
+
+Names are verified against the firmware's asset-path table at `0x09779A`, with
+26 words per personality: 0 Base, 1 DJ, 2 Princess, 3 Ninja, 4 Pirate, 5 Cat,
+6 Popstar, 7 DLC. `F_0864E5` indexes it as `0x097766 + (personality + 2) * 26`.
+The order of names in a voltage list does not establish firmware IDs.
 
 `FurbyMachine::set_sleep_mask(entry)` drives IOE15 and answers those conversions. Checked: entry 4
 sets the personality variable `0x4FDF` (shown as `Personality=` on the debug page) to 4 within 0.5 s,
 the eyes switch to different animations, and removing the mask returns it to 0 (`furby_tests`). The sleep
 entry switches to mode 10 (about 1.5 s after fitting). The personality switch also resets the mood stats
 (wellness 100 → 20, state `SickHungry`); the wiki reports personalities leaving Furbies "permanently sick".
-Viewer: **Z** sleep mask on/off, **P** cycles none/sleep/Princess/Popstar/Pirate/Ninja/DJ/Cat. CLI:
+Viewer: **Z** sleep mask on/off, **P** cycles none/sleep/Popstar/Cat/Pirate/Ninja/Princess/DJ. CLI:
 `--sleep-mask E[@SECONDS]` (repeatable, −1 removes). Not modelled: the actual voltages (only the
 firmware's expected readings are returned) and what IOE15 does besides mask detection.
 

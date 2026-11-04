@@ -157,10 +157,18 @@ void FurbyMachine::capture_eye(unsigned panel) {
   if (on_eye) on_eye(panel, eye[panel]);
 }
 
+const char* FurbyMachine::personality_name(uint16_t personality) {
+  // F_0864E5 indexes the asset table at 0x097766 + (personality + 2) * 26.
+  // Each row starts with a path to that personality's .PAL file.
+  static const char* const kNames[] = {"Base", "DJ", "Princess", "Ninja", "Pirate", "Cat", "Popstar", "DLC"};
+  return personality < 8 ? kNames[personality] : "?";
+}
+
 const char* FurbyMachine::sleep_mask_name(int entry) {
-  static const char* const kNames[8] = {"sleep",  "sleep (2nd reading)", "Princess", "Popstar",
-                                        "Pirate", "Ninja",               "DJ",       "Cat"};
-  return entry >= 0 && entry < 8 ? kNames[entry] : "none";
+  if (entry == 0) return "sleep";
+  if (entry == 1) return "sleep (2nd reading)";
+  // The ADC mask table at 0x09C849 maps entries 2..7 to IDs 6..1.
+  return entry >= 2 && entry < 8 ? personality_name(uint16_t(8 - entry)) : "none";
 }
 
 void FurbyMachine::set_sleep_mask(int entry) {
