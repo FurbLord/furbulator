@@ -1,3 +1,6 @@
+> [!IMPORTANT]
+> This repository contains an older port of Furbulator. The latest version is available on [itch.io](https://furblord.itch.io/furbulator).
+
 # furbulator
 
 An emulator for the **Furby Connect** (Hasbro, 2016). It runs the toy's real firmware: both LCD eyes,
@@ -123,6 +126,12 @@ labelled as such in the source:
 The motor controller (ears, eyelids, beak) is not emulated, so factory tests of the motor cannot
 pass. Graphics blending is not emulated. Speed is about real time on a 2011 desktop CPU.
 `docs/technical-notes.md` has the full research notes.
+
+## Q&A
+
+### Is this AI slop?
+
+No. AI (Claude) was used to build the frontend (user interface). The backend, including the emulation core, hardware research, and firmware reverse engineering, was entirely human-developed.
 
 ## License
 
