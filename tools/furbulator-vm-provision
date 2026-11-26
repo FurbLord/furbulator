@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# Runs inside the Ubuntu guest from cloud-init's first-boot script.
+set -euo pipefail
+
+seed=${1:?seed mount path is required}
+export DEBIAN_FRONTEND=noninteractive
+apt-get -o Acquire::Retries=3 update
+apt-get -o Acquire::Retries=3 install -y --no-install-recommends \
+  build-essential cmake ninja-build pkg-config libglib2.0-dev libsdl2-dev xauth
+
+build=$(mktemp -d)
+trap 'rm -rf -- "$build"' EXIT
+mkdir -- "$build/src"
+tar -C "$build/src" -xzf "$seed/source.tar.gz"
+cmake -S "$build/src" -B "$build/build" -G Ninja -DCMAKE_BUILD_TYPE=Release -DFURBULATOR_FETCH_SDL2=OFF
+cmake --build "$build/build" --parallel "$(nproc)" --target furbulator furbulator-romc
+
+pack="$seed/furby-connect.fcrom"
+"$build/build/furbulator-romc" info "$pack"
+
+install -d /opt/furbulator
+install -m 0755 "$build/build/furbulator" "$build/build/furbulator-romc" /opt/furbulator/
+install -m 0644 "$pack" /opt/furbulator/furby-connect.fcrom
+ln -sfn /opt/furbulator/furbulator-romc /usr/local/bin/furbulator-romc
+ln -sfn /opt/furbulator/furbulator /usr/local/bin/furbulator
+printf 'X11Forwarding yes\n' > /etc/ssh/sshd_config.d/01-furbulator-x11.conf
+sshd -t
+systemctl try-reload-or-restart ssh.service
+printf 'Furbulator is ready.\n'

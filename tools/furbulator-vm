@@ -1,0 +1,168 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+usage() {
+  cat <<'HELP'
+Usage:
+  furbulator-vm create VM_DIR UBUNTU_AMD64_QCOW2 ROM_PACK SSH_PUBLIC_KEY
+  furbulator-vm run VM_DIR [--ssh-port PORT] [--accel auto|kvm|tcg]
+  furbulator-vm gui [--ssh-port PORT] [--identity KEY] [-- FURBULATOR_ARGS...]
+
+Create an Ubuntu 24.04 VM from a cloud image and a Furby Connect .fcrom pack.
+Run it with a serial console and SSH forwarded to 127.0.0.1 (default port 2222).
+Open the guest window from a host desktop with Xephyr.
+HELP
+}
+
+fail() { printf 'furbulator-vm: %s\n' "$*" >&2; exit 1; }
+
+require() {
+  command -v "$1" >/dev/null || fail "required command unavailable: $1"
+}
+
+check_ssh_port() {
+  [[ "$1" =~ ^[1-9][0-9]{0,4}$ ]] && (( $1 <= 65535 )) ||
+    fail 'SSH port must be an integer from 1 to 65535'
+}
+
+create_vm() (
+  [[ $# == 4 ]] || fail 'create expects a new VM directory, cloud image, ROM pack and SSH public key'
+  vm_dir=$1 image=$2 rom=$3 key=$4
+  require qemu-img
+  require ssh-keygen
+  if command -v xorriso >/dev/null; then
+    iso_tool=(xorriso -as mkisofs)
+  else
+    require genisoimage
+    iso_tool=(genisoimage)
+  fi
+  [[ -f "$image" && -r "$image" ]] || fail "cannot read cloud image: $image"
+  [[ -f "$rom" && -r "$rom" ]] || fail "cannot read ROM pack: $rom"
+  printf FURBYROM | cmp -s -n 8 -- "$rom" - || fail "expected a .fcrom pack: $rom"
+  [[ -f "$key" && -r "$key" ]] || fail "cannot read SSH public key: $key"
+  ssh-keygen -l -f "$key" >/dev/null || fail "invalid SSH public key: $key"
+  read -r key_type key_data _ < "$key" || [[ -n "${key_data:-}" ]] ||
+    fail "expected an OpenSSH public key on the first line: $key"
+  [[ "$key_type" =~ ^[a-zA-Z0-9@._+-]+$ && "$key_data" =~ ^[a-zA-Z0-9+/=]+$ ]] ||
+    fail 'expected a public key in OpenSSH format'
+
+  root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
+  umask 077
+  mkdir -- "$vm_dir" || fail "VM directory must be new, with an existing parent: $vm_dir"
+  stage="$(realpath -e -- "$vm_dir")/.creating"
+  trap 'rm -rf -- "$stage"; rmdir -- "$vm_dir" 2>/dev/null || true' EXIT
+  mkdir -p -- "$stage/seed"
+  qemu-img convert -f qcow2 -O qcow2 -- "$image" "$stage/system.qcow2"
+  qemu-img resize -f qcow2 -- "$stage/system.qcow2" 16G
+
+  tar -C "$root" --anchored --no-wildcards --exclude="${stage#"$root"/}" \
+    -czf "$stage/seed/source.tar.gz" CMakeLists.txt apps include src third_party
+  cp -- "$rom" "$stage/seed/furby-connect.fcrom"
+  cp -- "$root/tools/furbulator-vm-provision" "$stage/seed/provision"
+  printf 'instance-id: furbulator-vm\nlocal-hostname: furbulator-vm\n' > "$stage/seed/meta-data"
+  cat > "$stage/seed/user-data" <<CONFIG
+#cloud-config
+users:
+  - name: furbulator
+    sudo: ALL=(ALL) NOPASSWD:ALL
+    shell: /bin/bash
+    lock_passwd: true
+    ssh_authorized_keys:
+      - $key_type $key_data
+ssh_pwauth: false
+runcmd:
+  - [mkdir, -p, /mnt/furbulator-seed]
+  - [mount, -o, ro, /dev/disk/by-label/CIDATA, /mnt/furbulator-seed]
+  - [bash, -e, -c, 'trap "umount /mnt/furbulator-seed" EXIT; bash /mnt/furbulator-seed/provision /mnt/furbulator-seed']
+CONFIG
+  "${iso_tool[@]}" -quiet -output "$stage/seed.iso" -volid CIDATA -joliet -rock "$stage/seed"
+  rm -rf -- "$stage/seed"
+  mv -- "$stage/system.qcow2" "$stage/seed.iso" "$vm_dir/"
+  rmdir -- "$stage"
+  trap - EXIT
+  printf 'Created VM in %s. Run it with furbulator-vm run "%s".\n' "$vm_dir" "$vm_dir"
+)
+
+run_vm() {
+  [[ $# -ge 1 ]] || fail 'run expects a VM directory'
+  local vm_dir=$1 port=2222 accel=auto
+  shift
+  while (( $# )); do
+    case "$1" in
+      --ssh-port) [[ $# -ge 2 ]] || fail 'missing SSH port'; port=$2 ;;
+      --accel) [[ $# -ge 2 ]] || fail 'missing accelerator'; accel=$2 ;;
+      *) fail "unknown option: $1" ;;
+    esac
+    shift 2
+  done
+  check_ssh_port "$port"
+  case "$accel" in
+    auto) accel=kvm:tcg ;;
+    kvm|tcg) ;;
+    *) fail 'accelerator must be auto, kvm or tcg' ;;
+  esac
+  require qemu-system-x86_64
+  cd -- "$vm_dir"
+  [[ -f system.qcow2 && -f seed.iso ]] || fail 'VM directory needs system.qcow2 and seed.iso'
+  printf 'SSH after boot: ssh -p %s furbulator@127.0.0.1\n' "$port"
+  exec qemu-system-x86_64 -machine "q35,accel=$accel" -m 4096 -smp 2 \
+    -drive file=system.qcow2,format=qcow2,if=virtio \
+    -drive file=seed.iso,format=raw,media=cdrom,readonly=on \
+    -nic "user,model=virtio-net-pci,hostfwd=tcp:127.0.0.1:$port-:22" \
+    -nographic
+}
+
+run_gui() (
+  port=2222
+  identity=()
+  while (( $# )); do
+    case "$1" in
+      --ssh-port) [[ $# -ge 2 ]] || fail 'missing SSH port'; port=$2 ;;
+      --identity) [[ $# -ge 2 ]] || fail 'missing identity file'; identity=(-i "$2") ;;
+      --) shift; break ;;
+      *) fail "unknown option: $1" ;;
+    esac
+    shift 2
+  done
+  check_ssh_port "$port"
+  [[ -n "${DISPLAY:-}" ]] || fail 'gui needs an X11 or XWayland desktop'
+  for tool in Xephyr xauth mcookie ssh; do require "$tool"; done
+  guest_command='SDL_VIDEODRIVER=x11 SDL_AUDIODRIVER=dummy SDL_RENDER_DRIVER=software /opt/furbulator/furbulator --pack /opt/furbulator/furby-connect.fcrom'
+  for arg in "$@"; do
+    printf -v quoted '%q' "$arg"
+    guest_command+=" $quoted"
+  done
+
+  scratch=$(mktemp -d)
+  trap 'if [[ -n "${xephyr_pid:-}" ]]; then kill "$xephyr_pid" 2>/dev/null || true; fi; rm -rf -- "$scratch"' EXIT
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
+  auth="$scratch/auth"
+  touch "$auth"
+  cookie=$(mcookie)
+  # Seed Xephyr's server cookie before it chooses a display number.
+  xauth -q -f "$auth" add :0 . "$cookie"
+  Xephyr -screen 1280x720 -nolisten tcp -noreset -extension MIT-SHM -auth "$auth" \
+    -displayfd 3 3>"$scratch/display" >"$scratch/xephyr.log" 2>&1 &
+  xephyr_pid=$!
+  for attempt in {1..50}; do
+    [[ -s "$scratch/display" ]] && break
+    kill -0 "$xephyr_pid" 2>/dev/null || break
+    sleep 0.2
+  done
+  if ! read -r display < "$scratch/display"; then
+    cat "$scratch/xephyr.log" >&2
+    fail 'could not start the nested X11 display'
+  fi
+  xauth -q -f "$auth" add ":$display" . "$cookie"
+  DISPLAY=":$display" XAUTHORITY="$auth" ssh -X -o ForwardX11Trusted=no \
+    "${identity[@]}" -p "$port" furbulator@127.0.0.1 "$guest_command"
+)
+
+case "${1:-}" in
+  create) shift; create_vm "$@" ;;
+  run) shift; run_vm "$@" ;;
+  gui) shift; run_gui "$@" ;;
+  -h|--help|help) usage ;;
+  *) usage >&2; exit 2 ;;
+esac

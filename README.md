@@ -63,6 +63,8 @@ The `.exe` files are self-contained (SDL2 and the C++ runtime are linked in).
 
 ## Running
 
+For Ubuntu guests on a Linux QEMU host, see [Running in a virtual machine](docs/virtual-machine.md).
+
 Download `furby-connect.fcrom` from the [latest release](../../releases/latest) and put it in the
 `roms/` folder (before building, the build copies it next to the program; or next to the program
 itself). Or build your own pack from a NAND dump with `furbulator-romc` (below).
