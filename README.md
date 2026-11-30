@@ -1,5 +1,5 @@
 > [!IMPORTANT]
-> This repository contains an older port of Furbulator. The latest version is available on [itch.io](https://furblord.itch.io/furbulator).
+> This contains a development build. The latest stable version is available on [itch.io](https://furblord.itch.io/furbulator).
 
 # furbulator
 
