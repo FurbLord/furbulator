@@ -88,6 +88,14 @@ class GplRtc : public GplIoHandler {
   // P_INT_Status2 mirror bits: [0] HMS, [1] alarm, [2] scheduler.
   uint16_t int_status2_bits() const;
   uint64_t half_seconds = 0;
+  // System reset: registers and the time back to their initial values (statistics kept).
+  void reset() {
+    ctrl_ = 0x8000;
+    status_ = ctrl_ie_ = 0;
+    sec_ = min_ = hour_ = asec_ = amin_ = ahour_ = 0;
+    pos_ = 0;
+    second_half_ = false;
+  }
 
  private:
   void flag(uint16_t bit) { status_ |= bit; }
@@ -120,6 +128,15 @@ class GplIntCtrl : public GplIoHandler {
   // Recompute IRQ/FIQ lines into the CPU. Call after every step.
   void update();
   uint64_t fiq_raised = 0, irq_raised[8] = {};
+  // System reset: priorities / MINT back to their initial values (statistics and sources kept).
+  void reset() {
+    prio1_ = 0;
+    prio2_ = 0x0008;
+    mint_ = 0x0008;
+    keyif_ = 0;
+    last_fiq_ = false;
+    last_irq_ = 0;
+  }
 
  private:
   uint16_t status1() const;

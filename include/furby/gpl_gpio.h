@@ -31,6 +31,9 @@ class GplGpio : public GplIoHandler {
 
   GplGpio() { reset(); }
   void reset();
+  // Chip reset: registers back to their initial values; levels driven from outside (other
+  // chips, buttons) stay, since they don't belong to the chip.
+  void reset_registers();
 
   bool io_read(uint16_t addr, uint16_t* value) override;
   bool io_write(uint16_t addr, uint16_t value) override;

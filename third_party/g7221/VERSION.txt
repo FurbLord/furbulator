@@ -1,0 +1,6 @@
+ITU-T G.722.1 fixed-point reference (Polycom, Software Release 2.1, 2008-06), as packaged in
+pjsip/pjproject third_party/g7221 (master): common/ and decode/ fetched 2026-11-07 (furby2012/),
+encode/ fetched 2026-11-08. Unmodified; shim/ replaces the pjlib headers it includes.
+Used for Furby Connect .AMF clips ("A1800"): matches the
+emulated firmware's own decoder on Base.AMF clip 1509: correlation 1.0000, residual 0.25% of the
+signal after the volume gain.

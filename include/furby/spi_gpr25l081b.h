@@ -45,6 +45,9 @@ class SpiGpr25l081b : public SpiDevice {
   void set_write_protect(bool wp_low) { wp_low_ = wp_low; }
   uint8_t status() const { return status_; }
   bool deep_power_down() const { return dp_; }
+  // Instructions completed per opcode (counted on deselect) and bytes changed by erase / program.
+  unsigned long long cmd_count[256] = {};
+  unsigned long long bytes_erased = 0, bytes_programmed = 0;
 
  private:
   bool protected_addr(uint32_t a) const;

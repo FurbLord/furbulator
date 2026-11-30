@@ -28,6 +28,8 @@
 //   4 SpiImage     GameCode.bin: placed at offset 0 of an erased SPI NOR (an assumption, as with
 //                  furbyemu --spi-from-image); at most 1,048,576 bytes
 //   5 InternalRom  GPL162004A internal ROM 0x008000-0x017FFF: 131,072 bytes (words, little-endian)
+//   6, 7, 8        written by the ROM editor (rom_editor.h): patch script source (text), the original
+//                  GameCode.bin the firmware is rebuilt from, editor settings (text). Optional.
 // A pack needs Nand and one of SpiDump / SpiImage; InternalRom enables the real boot ROM and
 // speech decoding. Unknown section types are kept by readers and ignored by the emulator, so later
 // versions can add sections without breaking older readers.

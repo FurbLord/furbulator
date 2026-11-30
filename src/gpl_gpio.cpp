@@ -6,6 +6,15 @@ void GplGpio::reset() {
   for (auto& p : p_) p = Port{};
 }
 
+void GplGpio::reset_registers() {
+  for (auto& p : p_) {
+    const uint16_t m = p.ext_mask, l = p.ext_level;
+    p = Port{};
+    p.ext_mask = m;
+    p.ext_level = l;
+  }
+}
+
 uint16_t GplGpio::pins(unsigned port) const {
   const Port& p = p_[port];
   const uint16_t out_mask = p.dir;

@@ -12,6 +12,7 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -45,6 +46,11 @@ class NandTc58bvg0s3 {
 
   // Convenience: full read sequence (00h, 4 addr, 30h) + n data reads.
   std::vector<uint8_t> read_page(unsigned page, unsigned column = 0, unsigned n = kPageSize);
+
+  // Called with the raw page number on every page read (read confirm 30h/35h); e.g. the ROM
+  // editor's "which graphics are on screen" (rom_editor.h, RomImage::locate).
+  std::function<void(unsigned page)> on_page_read;
+  uint64_t pages_programmed = 0, blocks_erased = 0;  // completed program / erase operations
 
  private:
   enum class Mode { Idle, Data, Status, Id, Ecc };

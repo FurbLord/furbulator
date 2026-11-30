@@ -61,6 +61,21 @@ class GplDac : public GplIoHandler {
   uint64_t ticks = 0, words_played = 0, underruns = 0;
   uint64_t dropped() const { return a_.dropped + b_.dropped; }
   bool write_wav(const std::string& path) const;
+  // System reset: both channels and the control registers back to their initial values
+  // (statistics and captured output kept).
+  void reset() {
+    const uint64_t da = a_.dropped, db = b_.dropped;
+    a_ = Chan{};
+    b_ = Chan{};
+    a_.dropped = da;
+    b_.dropped = db;
+    next_to_b_ = false;
+    dac_ctrl_ = 0x000C;
+    hpamp_ = 0x0013;
+    iis_ = 0;
+    phase_ = 0;
+    last_l_ = last_r_ = 0;
+  }
 
  private:
   struct Chan {

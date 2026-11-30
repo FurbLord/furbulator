@@ -34,8 +34,11 @@ class GpFtl {
 
   // `raw` = NAND image with spare (TC58BVG0S3HTA00 layout). Returns the
   // logical volume (sectors of 512 bytes, unmapped areas read as 0xFF).
+  // page_map (optional): for every volume page (2,048 bytes), the raw NAND page whose data it holds
+  // (the copy that won), or -1. Used to write edits back in place (rom_editor.h).
   static std::vector<uint8_t> rebuild(const uint8_t* raw, size_t len, FtlStats* stats,
-                                      std::vector<int>* vblock_to_phys = nullptr);
+                                      std::vector<int>* vblock_to_phys = nullptr,
+                                      std::vector<int32_t>* page_map = nullptr);
 };
 
 }  // namespace furby

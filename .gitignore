@@ -9,3 +9,5 @@ out/
 CMakeUserPresets.json
 # screenshots written by the emulator
 furbulator_*.ppm
+# build logs (tools/make_itch.sh)
+*.log

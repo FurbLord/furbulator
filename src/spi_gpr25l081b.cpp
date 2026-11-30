@@ -80,6 +80,7 @@ void SpiGpr25l081b::execute_on_deselect() {
     return;
   }
   const bool wel = status_ & kWel;
+  ++cmd_count[cmd_];
   switch (cmd_) {
     case 0x06: if (count_ == 1) status_ |= kWel; break;
     case 0x04: if (count_ == 1) status_ &= ~kWel; break;
@@ -93,13 +94,13 @@ void SpiGpr25l081b::execute_on_deselect() {
       if (count_ == 4 && wel) {
         const uint32_t size = (cmd_ == 0x20) ? kSector : kBlock;
         const uint32_t base = addr_ & ~(size - 1) & (kSize - 1);
-        if (!protected_addr(base)) std::fill_n(mem_.begin() + base, size, 0xFF);
+        if (!protected_addr(base)) std::fill_n(mem_.begin() + base, size, 0xFF), bytes_erased += size;
         status_ &= ~kWel;
       }
       break;
     case 0x60: case 0xC7:  // CE only if all BP bits are 0
       if (count_ == 1 && wel) {
-        if (((status_ >> 2) & 7) == 0) std::fill(mem_.begin(), mem_.end(), 0xFF);
+        if (((status_ >> 2) & 7) == 0) std::fill(mem_.begin(), mem_.end(), 0xFF), bytes_erased += kSize;
         status_ &= ~kWel;
       }
       break;
@@ -107,7 +108,7 @@ void SpiGpr25l081b::execute_on_deselect() {
       if (count_ >= 5 && wel) {
         const uint32_t page = addr_ & ~(kPage - 1) & (kSize - 1);
         if (!protected_addr(page))
-          for (const auto& [off, d] : pp_) mem_[page + off] &= d;
+          for (const auto& [off, d] : pp_) mem_[page + off] &= d, ++bytes_programmed;
         status_ &= ~kWel;
       }
       break;

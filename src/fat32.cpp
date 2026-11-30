@@ -59,6 +59,7 @@ bool Fat32::open(const std::vector<uint8_t>* volume, std::string* err) {
   total_ = le16(b + 19) ? le16(b + 19) : le32(b + 32);
   fatsz_ = le16(b + 22) ? le16(b + 22) : le32(b + 36);
   root_ = le32(b + 44);
+  fsinfo_ = le16(b + 48);
   if (bps_ == 0 || spc_ == 0 || nfats_ == 0 || fatsz_ == 0 || le16(b + 22) != 0) {
     if (err) *err = "not a FAT32 boot sector";
     return false;
@@ -96,6 +97,15 @@ bool Fat32::read_chain(uint32_t c, uint64_t limit, std::vector<uint8_t>* out) co
 bool Fat32::read_dir(uint32_t cluster, std::vector<Entry>* out) const {
   std::vector<uint8_t> d;
   if (!read_chain(cluster, UINT64_MAX, &d)) return false;
+  std::vector<uint64_t> coff;  // volume offset of each directory cluster
+  {
+    uint32_t c = cluster, guard = clusters_ + 2;
+    while (c >= 2 && c < 0x0FFFFFF8 && --guard) {
+      coff.push_back(cluster_offset(c));
+      c = next_cluster(c);
+    }
+  }
+  const uint32_t csize = bps_ * spc_;
   out->clear();
   std::vector<uint16_t> lfn;
   for (size_t i = 0; i + 32 <= d.size(); i += 32) {
@@ -129,6 +139,7 @@ bool Fat32::read_dir(uint32_t cluster, std::vector<Entry>* out) const {
     ent.dir = e[11] & 0x10;
     ent.cluster = (uint32_t(le16(e + 20)) << 16) | le16(e + 26);
     ent.size = le32(e + 28);
+    if (i / csize < coff.size()) ent.dirent = coff[i / csize] + i % csize;
     if (ent.short_name == "." || ent.short_name == "..") continue;
     out->push_back(ent);
   }
@@ -193,6 +204,28 @@ bool Fat32::read(const std::string& path, std::vector<uint8_t>* out, std::string
     if (err) *err = "broken cluster chain: " + path;
     return false;
   }
+  return true;
+}
+
+bool Fat32::extents(const std::string& path, std::vector<uint64_t>* offs, uint32_t* size, std::string* err) const {
+  Entry e;
+  if (!stat(path, &e, err)) return false;
+  if (e.dir) {
+    if (err) *err = path + " is a directory";
+    return false;
+  }
+  offs->clear();
+  const uint32_t csize = bps_ * spc_;
+  uint32_t c = e.cluster, guard = clusters_ + 2;
+  while (c >= 2 && c < 0x0FFFFFF8 && uint64_t(offs->size()) * csize < e.size) {
+    if (--guard == 0 || c >= clusters_ + 2) {
+      if (err) *err = "broken cluster chain";
+      return false;
+    }
+    offs->push_back(cluster_offset(c));
+    c = next_cluster(c);
+  }
+  *size = e.size;
   return true;
 }
 

@@ -1,0 +1,53 @@
+// F_07ADD2 recompiled to C by tools/unsp_recompile.py (from the exact decompiled IR).
+void F_062C99();
+u32 F_07976E();
+u16 F_07B1E5();
+void F_07B260();
+u32 F_08AAEF();
+u32 F_08FC17();
+u32 F_08FC29();
+void F_07ADD2(void)
+{
+    u16 R1, R2, s_1, s_2, t12, t3, t6, t9;
+    s32 _rv;
+    s_1 = 2;
+    F_062C99(s_1);
+    g_50F2 = 0;
+    g_50F3 = 0;
+    g_50F1 = 0;
+    R1 = F_07B1E5();
+    g_4FA9 = R1;
+    s_1 = g_4FA9;
+    _rv = F_08AAEF(s_1); R1 = (u16)_rv; R2 = (u16)(_rv >> 16);
+    g_4FB3 = R1;
+    g_4FB4 = R2;
+    t3 = g_4FB4;
+    s_2 = g_4FB3;
+    s_1 = t3;
+    _rv = F_08FC29(s_2, s_1); R1 = (u16)_rv; R2 = (u16)(_rv >> 16);
+    g_4FAD = R1;
+    g_4FAE = R2;
+    t6 = (u16)(g_4FB4 + (u16)((((s32)(g_4FB3) + (s32)(3)) >> 16) & 1));
+    s_2 = (u16)(g_4FB3 + 3);
+    s_1 = t6;
+    _rv = F_08FC29(s_2, s_1); R1 = (u16)_rv; R2 = (u16)(_rv >> 16);
+    g_4FAF = R1;
+    g_4FB0 = R2;
+    t9 = (u16)(g_4FB4 + (u16)((((s32)(g_4FB3) + (s32)(2)) >> 16) & 1));
+    s_2 = (u16)(g_4FB3 + 2);
+    s_1 = t9;
+    _rv = F_08FC17(s_2, s_1); R1 = (u16)_rv; R2 = (u16)(_rv >> 16);
+    g_4FB1 = R1;
+    t12 = (u16)(g_4FB4 + (u16)((((s32)(g_4FB3) + (s32)(5)) >> 16) & 1));
+    s_2 = (u16)(g_4FB3 + 5);
+    s_1 = t12;
+    _rv = F_08FC17(s_2, s_1); R1 = (u16)_rv; R2 = (u16)(_rv >> 16);
+    g_4FB2 = R1;
+    F_07B260();
+    g_4FAA = 0xA;
+    g_4FAB = 0;
+    _rv = F_07976E(); R1 = (u16)_rv; R2 = (u16)(_rv >> 16);
+    g_50B9 = R1;
+    g_50BA = R2;
+    return;
+}

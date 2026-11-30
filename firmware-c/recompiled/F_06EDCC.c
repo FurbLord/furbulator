@@ -1,0 +1,94 @@
+// F_06EDCC recompiled to C by tools/unsp_recompile.py (from the exact decompiled IR).
+void F_05D10A();
+void F_062C99();
+u32 F_06F10F();
+u16 F_071C4D();
+u32 F_07976E();
+void F_06EDCC(void)
+{
+    u16 R1, R2, s_1, t1, t10, t13, t16, t19, t22, t25, t28, t31, t34, t37, t4, t43, t7;
+    s32 _rv;
+    if (g_50F9 != 1) goto L_06EDDD;
+    s_1 = 0x20;
+    F_05D10A(s_1);
+L_06EDDD:
+    if (g_4FE5 == 2) goto L_06EDF9;
+    _rv = F_07976E(); R1 = (u16)_rv; R2 = (u16)(_rv >> 16);
+    g_50B1 = R1;
+    g_50B2 = R2;
+    g_50F2 = 0;
+    g_50F3 = 0;
+    g_50F1 = 0;
+L_06EDF9:
+    s_1 = 1;
+    F_062C99(s_1);
+    g_50EF = 0;
+    g_50CF = 0;
+    g_50D0 = 0;
+    _rv = F_07976E(); R1 = (u16)_rv; R2 = (u16)(_rv >> 16);
+    g_50AF = R1;
+    g_50B0 = R2;
+    t1 = g_50B0;
+    g_50AD = g_50AF;
+    g_50AE = t1;
+    t4 = g_50AE;
+    g_50AB = g_50AD;
+    g_50AC = t4;
+    t7 = g_50AC;
+    g_50B7 = g_50AB;
+    g_50B8 = t7;
+    t10 = g_50B8;
+    g_50C1 = g_50B7;
+    g_50C2 = t10;
+    t13 = g_50C2;
+    g_50BF = g_50C1;
+    g_50C0 = t13;
+    t16 = g_50C0;
+    g_50BD = g_50BF;
+    g_50BE = t16;
+    t19 = g_50BE;
+    g_50B3 = g_50BD;
+    g_50B4 = t19;
+    t22 = g_50B4;
+    g_50E1 = g_50B3;
+    g_50E2 = t22;
+    t25 = g_50E2;
+    g_50BB = g_50E1;
+    g_50BC = t25;
+    t28 = g_50BC;
+    g_50A7 = g_50BB;
+    g_50A8 = t28;
+    t31 = g_50A8;
+    g_50CD = g_50A7;
+    g_50CE = t31;
+    t34 = g_50CE;
+    g_50C9 = g_50CD;
+    g_50CA = t34;
+    t37 = g_50CA;
+    g_50CB = g_50C9;
+    g_50CC = t37;
+    g_50E5 = 0;
+    g_50E8 = g_50E5;
+    t43 = (u16)(g_50B0 + (u16)((((s32)(g_50AF) + (s32)(1)) >> 16) & 1));
+    g_50AF = (u16)(g_50AF + 1);
+    g_50B0 = t43;
+    g_50EA = 0;
+    g_50EB = 0;
+    g_437B = 0;
+    g_4F7A = 0;
+    g_437C = 0;
+    R1 = F_071C4D();
+    g_4E82 = R1;
+    R2 = 0x50B0;
+    if ((u16)(g_4E82 & 1) == 0) goto L_06EEDB;
+    g_4E83 = 1;
+    goto L_06EEE0;
+L_06EEDB:
+    g_4E83 = 0;
+L_06EEE0:
+    g_4E8B = 0;
+    g_4E88 = 0xFFFF;
+    g_4F74 = 1;
+    _rv = F_06F10F(); R1 = (u16)_rv; R2 = (u16)(_rv >> 16);
+    return;
+}

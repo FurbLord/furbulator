@@ -42,6 +42,7 @@ class GplCacheCtrl : public GplIoHandler {
     value_ = v;
     return true;
   }
+  void reset() { value_ = 0; }
 
  private:
   uint16_t value_ = 0;
@@ -64,6 +65,11 @@ class GplVideoIrq : public GplIoHandler {
     if (enable_ & 4) status_ |= 4;
   }
   uint64_t frames = 0;
+  void reset() {
+    pos_ = 0;
+    blanking_ = false;
+    enable_ = status_ = 0;
+  }
 
  private:
   double frame_hz_;
@@ -78,6 +84,7 @@ class GplVideoDma : public GplIoHandler {
   bool io_read(uint16_t a, uint16_t* v) override;
   bool io_write(uint16_t a, uint16_t v) override;
   uint64_t transfers = 0, words = 0;
+  void reset() { src_ = dst_ = 0; }
 
  private:
   Bus& bus_;

@@ -9,7 +9,7 @@
 namespace furby {
 
 std::vector<uint8_t> GpFtl::rebuild(const uint8_t* raw, size_t len, FtlStats* stats,
-                                    std::vector<int>* v2p) {
+                                    std::vector<int>* v2p, std::vector<int32_t>* page_map) {
   using N = NandTc58bvg0s3;
   FtlStats st;
   std::vector<uint8_t> out;
@@ -38,6 +38,7 @@ std::vector<uint8_t> GpFtl::rebuild(const uint8_t* raw, size_t len, FtlStats* st
   const unsigned vmax = cands.rbegin()->first + 1;
   out.assign(size_t(vmax) * kBytesPerBlock, 0xFF);
   if (v2p) v2p->assign(vmax, -1);
+  if (page_map) page_map->assign(size_t(vmax) * N::kPagesPerBlock, -1);
 
   for (auto& [vb, list] : cands) {
     std::sort(list.begin(), list.end());  // older (lower counter) first
@@ -55,6 +56,7 @@ std::vector<uint8_t> GpFtl::rebuild(const uint8_t* raw, size_t len, FtlStats* st
         if (lp == 0xFFFF) lp = i;
         if (lp >= N::kPagesPerBlock) continue;
         std::memcpy(out.data() + (size_t(vb) * N::kPagesPerBlock + lp) * N::kMain, data, N::kMain);
+        if (page_map) (*page_map)[size_t(vb) * N::kPagesPerBlock + lp] = int32_t(p);
       }
       if (v2p) (*v2p)[vb] = int(pb);
     }

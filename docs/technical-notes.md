@@ -16,6 +16,72 @@ emu/build/furbyemu                  # CLI usage
 emu/build/furbulator                 # live window (needs SDL2); finds datasets + ROM itself
 ```
 
+## Run Furbulator in a Linux VM
+
+The VM launcher targets an **Ubuntu 24.04 amd64 cloud image** on a Linux QEMU host.
+It copies the cloud disk into a new VM directory and builds `furbyemu` and the SDL2
+`furbulator` window inside the guest. First boot needs Internet access for Ubuntu
+packages. Supply your own `.fcrom` pack and an OpenSSH public key. The VM directory
+includes a read-only cloud-init seed ISO with a copy of the pack and emulator source.
+
+Install the host tools with APT on Ubuntu or Linux Mint.
+
+```sh
+sudo apt install qemu-system-x86 qemu-utils genisoimage openssh-client
+```
+
+Download the amd64 QCOW2 disk and verify it using the published checksums.
+[Ubuntu 24.04 cloud images](https://cloud-images.ubuntu.com/noble/current/)
+
+Create and start the VM from the Furbulator project root.
+
+```sh
+emu/tools/furbulator-vm create ./furby-vm /path/to/noble-server-cloudimg-amd64.img \
+  ./furby-connect.fcrom ~/.ssh/id_ed25519.pub
+emu/tools/furbulator-vm run ./furby-vm
+```
+
+The launcher tries KVM first and falls back to QEMU's software accelerator, TCG.
+Use `--accel kvm` to require hardware acceleration or `--accel tcg` to select software
+emulation. TCG can take longer to build and run the emulator. Use `--ssh-port PORT`
+if loopback port 2222 is already in use.
+
+Use a second terminal to wait for provisioning and run the CLI.
+
+```sh
+ssh -p 2222 furbulator@127.0.0.1 'cloud-init status --wait'
+ssh -p 2222 furbulator@127.0.0.1 \
+  'furbyemu boot --pack /opt/furbulator/furby-connect.fcrom --steps 100000'
+```
+
+If SSH is still starting, retry after the guest console reaches its login prompt. For
+first-boot errors, inspect `/var/log/cloud-init-output.log` inside the guest. Pass
+`-i /path/to/private_key` to SSH if the matching key isn't loaded or at a default path.
+
+If the VM shuts down during provisioning, restart it and wait for cloud-init to
+finish before retrying. Inside the guest, run `sudo dpkg --configure -a` and then
+`sudo bash /var/lib/cloud/instance/scripts/runcmd`. If dpkg reports broken
+dependencies, run `sudo apt-get -f install` before retrying. The provisioning
+script prints `Furbulator is ready.` when the build and boot check pass.
+
+Open the SDL2 window from a host desktop with X11 or XWayland. On Ubuntu or
+Linux Mint, install Xephyr and xauth on the host.
+
+```sh
+sudo apt install xserver-xephyr xauth
+emu/tools/furbulator-vm gui
+```
+
+The GUI command opens a nested display and forwards the guest window and input
+over SSH. The nested display disables X11 shared memory so SDL2 can render
+across the VM boundary. Pass the same `--ssh-port PORT` used with `run` if you
+changed ports, `--identity KEY` if you use a non-default SSH key, or application
+options after `--`. For audio output, use the CLI's `--wav` option and copy the
+WAV out with `scp`. Real BLE requires an adapter available
+to the guest and BlueZ running there. Shut down the guest with
+`ssh -p 2222 furbulator@127.0.0.1 'sudo poweroff'` and start it again with
+`furbulator-vm run` using the same VM directory.
+
 ## Real boot (`--boot real`)
 
 `furbyemu boot … --rom extracted/rom/gpl162004a_rom_008000-017FFF.bin --boot real` resets the SoC and
@@ -67,33 +133,105 @@ With no media options, furbulator uses the last pack opened, then `furby-connect
 executable or at the repo root, then the dataset files. Explicit `--nand/--spi/--rom` override a pack's
 sections.
 
+### Mod ROM: static glitch guard
+
+`tools/make_mod_rom.py` builds `furby-connect-sgguard.fcrom`: the firmware with a patch that catches
+the static glitch's junk script pointer, corrects it (SG-01: the name script becomes `F001`, so the
+sequence returns to its parent and ends normally), and if a junk pointer survives 3 corrections, halts
+with an error screen (SG-02: white text page, code and pointer on both eyes, sound off). The patch
+is appended at `0x0C0000`; `FurbyMachine::sg_guard()` reads its signature and counters, and
+`furbulator` and `furbyemu` report its events and skip the glitch warning on it. Details and test
+results: `bonus/mod-rom.md`.
+
+### Mod ROM: no visual glitch
+
+`tools/make_novisglitch_rom.py` builds `furby-connect-novisglitch.fcrom`: the firmware with the speech
+decoder's frame length bounded, which removes the cause of the eye static (the decoder overflow that wipes
+the flash translation table, `bonus/static-glitch.md` §6.3). A bad clip rate word is replaced by 16000 at
+the decoder set-up (`0x056286`), and a frame length of 0 or over 20 words is copied as 20 (`0x05624F`).
+`--with-sgguard` combines it with the guard above (`furby-connect-novisglitch-sgguard.fcrom`).
+`FurbyMachine::vis_guard()` reads its counters; `furbulator` (notice, *Firmware State*) and `furbyemu`
+report its corrections, and the live monitor doesn't count a clamped length as an overflow. Details:
+`bonus/mod-rom.md`.
+
 ## Live window (`furbulator`)
 
 Built only when SDL2 is found. It boots the firmware and shows **both eyes** in real time, with a
 **Dear ImGui** front end (bundled, unmodified v1.91.5 in `third_party/imgui`):
 
-- **Menu bar:** *File* (screenshot, quit) · *Emulation* (pause, real-time limit, reboot, reboot with
-  fresh NAND, power on, production test mode, boot through the internal ROM or the HLE) · *Input*
-  (accelerometer orientation and shake, sleep mask / personality codes, live microphone, noise) ·
-  *View* (both eyes or the full 320×240 engine frame, window size 1–6×, backlight simulation, status bar) ·
-  *Tools* (Bluetooth console, Controls, LCD debug menu, Settings) · *Debug* (CPU, Memory, I/O registers,
-  Firmware state) · *Help* (key list, F1).
-- **Status bar:** run state, emulated time, speed, firmware mode and app state, personality, mask,
-  backlight, and the last event (power-off, breakpoint, reboot, …).
-- **Bluetooth console:** send GeneralPlusWrite bytes (or raw link records), presets (version, ImHere,
-  app mode, sensor stream, debug menu, eyes on/off, slot info), antenna colour picker, trigger-action
-  builder (`13 00 input index subindex specific`); a colour-coded log of what was sent and what the
-  firmware answered (GeneralPlusListen, nRF requests; the `21` sensor stream optionally).
+- **Look:** one dark theme shared with the ROM Creator (`tools/ui_theme.h`): a graphite palette with
+  one blue accent, a system sans-serif font for the interface and a monospace one for hex, logs and
+  registers (Noto Sans / DejaVu on Linux, Segoe UI / Consolas on Windows, Arial / Menlo on macOS;
+  ImGui's built-in font when none is found).
+- **Menu bar:** *File* (open ROM pack, screenshot, settings, quit) · *Emulation* (pause, real-time
+  limit, reboot, reboot with fresh NAND, power on, production test, boot through the internal ROM or
+  the HLE) · *Input* (accelerometer orientation and shake, sleep mask / personality codes, live
+  microphone, noise, game controls) · *View* (eyes or the full 320×240 engine frame, window size 1–6×,
+  eye backlight, toolbar, status bar) · *Tools* (Bluetooth, Controls, LCD debug page) · *Debug* (CPU,
+  Memory, I/O Registers, Firmware State) · *Fun* (quick access; the full controls are in the **Fun
+  panel**, F3 or the toolbar's *Fun* button: tabs *Effects*, *Corrupters* with a history of every
+  corruption / undo, and *Static Glitch* with the monitor state, forcing and Stabilise; a pill row shows
+  what is on, *Stop Effects* turns eye and sound corruption off, and the status bar / a dot on the
+  toolbar button show active effects or corruptions not undone): controlled corruption while the toy keeps working
+  normally (`tools/fun_glitch.h`): *Eye Corruption* writes 3 KB blocks of the flash's own audio (static)
+  or other characters' eye art (scrambled tiles) into the eye's cel buffers ~10 times a second, as the real
+  glitch does but without touching anything the firmware runs on; *Sound Corruption* works on the emulated
+  sound output: crackle and filtered static bursts; *Garble*, constant rather than in bursts: every
+  sample value mangled (sample-and-hold, bit flips scaled to the signal so silence stays silent,
+  bit-crush; on Furby speech every frame is altered, similarity 0.95 at level 1 down to 0.55 at 10); and
+  *Junk Decode*, a corrupted codec stream: in short windows while the Furby talks, 20 ms frames are
+  G.722.1-encoded, bits flipped in them and decoded again, so the words come out garbled at their own
+  loudness (a *Junk Harshness* setting 1-10 picks 0.2-4% bit errors: similarity to the clean words 0.87
+  down to 0.44; errors only in the current frame, because errors in the context frame make the decoder
+  mute the frame); level 1-10 for each (also `--fun-eyes off|static|tiles|mixed[:LEVEL]`,
+  `--fun-sound off|crackle|garble|junk|all[:LEVEL[:HARSHNESS]]`). Checked:
+  a minute at eye level 10 gives no glitch-monitor alarm and actions still run to `SequenceEnded`.
+  *NAND Corrupter*: XORs a contiguous stretch (16 bytes to 4 MB, log slider; stops at the file's end) of
+  a random file's data (any file, eye art `.CEL` or audio `.AMF`) with random bytes, in the emulated flash
+  image. Data areas only, never the spare areas with the FTL's block tags, so the flash still maps
+  correctly and the firmware just reads damaged file contents next time. Persistent across a reboot that
+  keeps the NAND; *Undo Last Corruption* restores the original bytes (checked: byte-exact), and a
+  fresh-NAND reboot clears everything. Checked: 64 KB of `Base.CEL` → no monitor alarm.
+  *Firmware Corrupter*: XORs a stretch (2 bytes to 256 KB) of the running GameCode image at `0x050000`
+  (what the CPU executes) with random values, in the code (functions, up to about `0x093000`), the data
+  after it (tables, strings, scripts) or anywhere. Immediate and not persistent (a reboot reloads the
+  image); *Undo* writes the original words back (byte-exact) while the CPU hasn't trapped. Seen: small
+  hits often go unnoticed for a while (that code may not run), 64 KB of code gave either corrupted state
+  (mode variable 53096) or an immediate CPU trap on an undefined opcode. Also in
+  *Fun*, the real thing: Force Static Glitch re-sends the name command while the Furby
+  talks, then writes the junk pointer directly, so it always happens; *Visual Static (Eyes)* also sets
+  the speech decoder's frame length to the traced 4,085 words so the firmware's own copy overflows into
+  the flash translation table and the eyes break up every time; also
+  `--force-glitch SECONDS:N[:direct][:visual]`; *Stabilise Firmware* repairs a static glitch while the
+  firmware keeps running, no reboot: the RAM the decoder overflow hit comes back from the live monitor's
+  last healthy snapshot and the firmware's own stop routine ends the junk sequence, also
+  `--stabilise SECONDS`; bonus/static-glitch.md §6.4) · *Help* (keyboard shortcuts, F1; About).
+- **Toolbar:** Pause/Resume, Reboot (Power On when the Furby switched itself off), Eyes / Engine view,
+  Sound, Real Time, Game Keys; on the right, the Controls and Bluetooth panels. Hidden from *View*.
+- **Status bar:** a run-state badge (Running, Paused, Off, Stopped, Static glitch), emulated time,
+  speed, firmware mode (and app state when not normal), personality, mask, backlight, and the last
+  event (power-off, breakpoint, reboot, …) on the right.
+- **Bluetooth** (Ctrl+B), in tabs: *Console*: send GeneralPlusWrite bytes (or raw link records) and a
+  colour-coded log of what was sent and what the firmware answered (GeneralPlusListen, nRF requests;
+  the `21` sensor stream optionally); *Commands*: presets (version, ImHere, app mode, sensor stream,
+  debug menu, eyes on/off, slot info), antenna colour picker, trigger-action builder
+  (`13 00 input index subindex specific`); *DLC*: inject, upload, build, slot commands; *LE Server*: the
+  real Bluetooth LE server. A running DLC transfer shows its progress above the tabs.
 - **Static glitch guard:** a GeneralPlusWrite `13 00 21 xx xx N` with N > 128 (an out-of-range name, the
   community's "static glitch") asks for confirmation before it is sent from the GUI (*Send anyway* /
   *Cancel* / *Don't warn again*); the terminal console, `--gp-cmd` and `furbyemu` print a warning instead.
-  After sending, the outcome is checked: the sequence player's pointer (`0x4E38/0x4E39`) leaves memory
-  (high word > `0x03FF`; real scripts are 26-bit word addresses) and stays there until a reboot. Then the
-  status bar shows **STATIC GLITCH**, the Bluetooth log gets a red entry and a notice offers *Reboot now*;
-  `furbyemu` prints "STATIC GLITCH detected". Both are switchable in Settings → Debug. Checked: 159 is
-  detected 3 ms after it reaches the firmware; no detection for a valid name (47) or a plain 108 s run.
-- **Controls:** hold-to-press buttons for the antenna, tongue, tail and test contact; orientation,
-  shake, mic noise, sleep mask, reboot, test mode, power on.
+  The outcome is watched live (`StaticGlitchMonitor`, 4 times a second, from firmware state only): junk
+  script pointer (`0x4E38/0x4E39` high word > `0x03FF`), a junk clip in the speech decoder (bit-rate word
+  `0x103E` not 16000/12000/9600), the player halted (junk pointer still for 5 s), the decoder's frame copy
+  overflowing (`0x1047` > 20 words, RAM from `0x1235` overwritten), and the FTL block table at `0x1600`
+  no longer matching the flash's block tags (every file read then lands on the wrong block: the eye static),
+  plus flash writes after that (damage that may survive a reboot). The status bar badge shows the stage,
+  the Bluetooth log gets a red line per escalation and a notice lists every flag and offers a reboot (with
+  a fresh NAND if the flash was written); `furbyemu` prints each escalation. Switchable in Settings → Debug.
+  Why each stage happens: `bonus/static-glitch.md` §6.3. Checked: no alarm in a plain 108 s run or the
+  start-up table swap; name 157 at 20 s reaches "flash map destroyed" at 21.25 s (`furby_tests`).
+- **Controls:** hold-to-press buttons for the antenna, tongue, tail, test contact and touch pads;
+  orientation, shake, mic noise, sleep mask, reboot (kept or fresh NAND), power on.
 - **CPU:** PC/SR/FR, editable R1–R4/SP/BP while paused, step / step 100 / step 1 ms, the words at PC,
   trap details, PC breakpoints (emulation single-steps while any are set).
 - **Memory:** hex viewer/editor (double-click a value) for internal SRAM, I/O registers (latched values,
@@ -103,16 +241,24 @@ Built only when SDL2 is found. It boots the firmware and shows **both eyes** in 
   filter, optional editing.
 - **Firmware state:** mode `0x53FC`, app state `0x4370`, personality `0x4FDF`, RTC and the 60 s
   inactivity timer, power, backlight, fade, sleep mask and its readings, accelerometer, sensors, BLE
-  link flags, nRF/DAC/eye-frame counters.
-- **Settings** (General, Audio, Media, Debug) and the open tool windows are saved in the user's SDL
+  link flags, nRF/DAC/eye-frame counters, the cam motor (position, target, speed).
+- **Settings** (General, Audio, Media, Keys, Debug) and the open tool windows are saved in the user's SDL
   pref folder (`~/.local/share/furbulator/furbulator/` on Linux; window positions in `imgui.ini` there).
 
-**Keys** (when no text field has focus): Space pause, F real-time limit, Tab eyes ↔ engine frame,
+**Keys** (when no text field has focus; these are the defaults, every one can be changed in
+*Settings → Keys*: click a key, press the new one with Ctrl / Shift / Alt if wanted, Esc cancels,
+Backspace unbinds; a key taken by another action is moved; only changed keys are saved, as
+`key.<action>=<combo>` lines in `settings.ini`; *Help → Keyboard Shortcuts* lists the current ones):
+Space pause, F real-time limit, Tab eyes ↔ engine frame,
 S screenshot, M mute, hold **1–4** antenna (IOA8–11), **5** tongue (IOA12), **6** tail (IOA13), **7** test
 contact (IOB14) (the firmware ignores them during the first ~35 s), U upside down, arrows tilt, hold K
 shake, hold N mic noise, Z sleep mask, P cycle mask codes, D BLE `DB`, R / Shift+R reboot (NAND kept /
-fresh), T / Shift+T production test mode A / selection window, F1 key list, **Ctrl+Q** quit (Q alone and
-Esc no longer quit). The terminal still takes hex bytes + Enter as a GeneralPlusWrite (`raw …` = link
+fresh), T / Shift+T production test mode A / selection window, F1 key list, F2 game controls, F3 Fun panel,
+Ctrl+O open a ROM pack, Ctrl+B Bluetooth, Ctrl+, settings, **Ctrl+Q** quit (Q alone and Esc no longer quit).
+**Game controls** (F2, *Input* menu or *Settings → General*; saved with the settings): hold arrows for the
+antenna lines (Up / Down / Left / Right = IOA8 / 9 / 10 / 11), **Z** tongue, **X** tail, as the game DLCs
+expect (furbdoom: forward, back, turn left / right; UnderFurb: Undertale's arrows / Z / X after its
+calibration). While on, tilt and the Z sleep-mask key are only in the *Input* menu. The terminal still takes hex bytes + Enter as a GeneralPlusWrite (`raw …` = link
 records). Command line: `--quit-after S --shot F.ppm` (emulator picture) and `--gui-shot F.ppm` (whole
 window) run headless with `SDL_VIDEODRIVER=offscreen`; `--gp-cmd`, `--reboot-at`, `--mic`, `--mic-wav`,
 `--mute`, `--hle-boot`, `--scale` as before. **R** rebuilds the machine (CPU, RAM, SDRAM and every
@@ -162,6 +308,7 @@ byte-identical frames at 3–18 s.
 | GPIO ports A–D `0x7860–0x787B` (+ port E `0x7880–0x7883`, inferred) | `gpl_gpio.{h,cpp}` | GPL162002A guide ch. 5. Data/Buffer/Dir/Attrib and the documented pin table (output, inverted output, pull-up/down, float). External inputs can be driven, and pin changes are reported. Port E isn't in the sibling's list: it's placed by the A–D stride because the firmware drives `0x7881` bit 15 as the SPI flash CS#. |
 | Timers A–D `0x78C0–0x78DC`, interrupt controller `0x78A0–0x78A8` | `gpl_timers.{h,cpp}` | GPL162002A guide ch. 6–7. Implemented: 16-bit up-counters with preload and the overflow flag; sources SYSCLK/2, SYSCLK/256, 32768, 8192, 4096, 2048, 1024, 256 Hz and Timer(X+1) cascade. `P_INT_Status1/2` mirror the flags; `P_INT_Priority1/2` route each source to FIQ or IRQ3/IRQ4 (level-triggered). |
 | RTC `0x7920–0x7926`, `0x7934–0x7937` | `gpl_timers.{h,cpp}` (`GplRtc`) | GPL162002A guide ch. 9. Implemented: H:M:S counting from RTCEN/HMSEN; half-second, second, minute, hour and alarm flags (write-1-to-clear) and enables; IRQ7 (HMS/alarm), IRQ6 (scheduler); `P_INT_Status2` mirror bits. The firmware's IRQ7 handler counts these half-second ticks. |
+| Watchdog `0x780A/0x780B`, reset flags `0x7806`; chip reset | `gpl_watchdog.{h,cpp}`, `machine.cpp` (`chip_reset`) | GPL162002A guide 3.3, 3.5, 25.9. WDGEN/WDGS write-once, period 2 / 1 / 0.5 / 0.25 / 0.125 / 62.5 s, clear with Axx5 while enabled; any other clear value resets the CPU (WDE), a timeout resets the CPU or the system (WDGS). CPU reset: the CPU restarts at the reset vector, peripherals keep their state. System reset: every on-chip peripheral back to its initial state except SRAM and palette RAM. Chips outside the GPL162004A (SDRAM, NAND, SPI NOR, nRF and its BLE link, sensors) are never reset. The firmware uses it to reset on purpose (`0x8000` then `0xA000`) after activating or deactivating a firmware DLC: CPU reset; the internal ROM's reset code sees IOE15 still driven high and sits in its USB loop; 2 s later the timeout resets the system and it boots again (seen with `--boot real`; the HLE boot holds the CPU the same way). Modelling choices: see the header. |
 | **MAME-derived (not documented):** cache control `0x7819`, video IRQ `0x7062/0x7063`, video DMA `0x7070–0x7072` | `gpl_mame_derived.{h,cpp}` | MAME `generalplus_gpl162xx_soc*.cpp` (BSD-3, D. Haywood), reverse-engineered for related chips, unverified for the GPL162004A. `0x7819` bit 1 self-clears. Frame blanking sets video status `0x801`, and enable/status drive IRQ5. Video DMA copies `size+1` words into sprite RAM (`0x7400 + (dest & 0x3FF)`) and reads back "not busy". Frame rate `--video-hz` (default 60) is an assumption. Disable with `--no-mame`. |
 | **Internal ROM `0x008000–0x017FFF`** (`--rom`, `--boot real`) | `gpl162004a.{h,cpp}` (`GplInternalRom`) | Image from the Furby's own NAND: the `Slots/*.SLT` files are memory dumps of `0x000000–0x07FFFF` (byte offset = address × 2); this 64K-word range is identical in all 10 matching dumps (`extracted/rom/`). Verified against the code reference: vectors at `0xFFF5–0xFFFF` (RESET → `0xF000`, forwarders to the RAM goto slots `0x6FEA–0x6FFE`), the halt signature check, the documented NAND → NOR → SPI boot order. With `--boot real` it boots the firmware itself (see "Real boot"); it also holds the speech codec tables. Read-only. `furbulator` loads it and boots through it automatically. |
 | **Bosch BMA222E accelerometer** on IOB10 (`--accel X,Y,Z`, `--no-accel`) | `bma222e.{h,cpp}` | Identified from the firmware: soft reset `14←B6`, range `0F←03`, then it reads register `0x00` and continues set-up only if it is `0xF8`, the BMA222E chip ID (Bosch Sensortec community; Linux `bmc150-accel-core.c`, kept in `datasets/bosch-bma222e/`). Register map and data format from that driver: 8-bit X/Y/Z in `0x03/0x05/0x07`, 64 LSB/g at ±2 g, range `0x0F`, soft reset `0x14`; the firmware burst-reads `0x02–0x07` ~56 times a second. The acceleration is an input; default 0,−1,0 g = upright. The orientation names come from the firmware itself: its LCD debug page (BLE command `DB`) prints `Or=Upright` for −Y, `Upsidedown` +Y, `LyingDownLeft` +X, `LyingDownRight` −X, `LyingDownBack` +Z, `LyingDownFace` −Z. (Before that check the default was +Y, i.e. the emulated Furby sat upside down.) Not modelled: the chip's interrupt engines and INT pins (their algorithms are in the datasheet, which isn't in the dataset). |
@@ -195,7 +342,7 @@ byte-identical frames at 3–18 s.
 | Timers: CCP (capture/compare/PWM), TimeBase and EXTA/EXTB sources, both clock groups active at once, Timers E/F | Not specified (how the groups combine) or not needed so far. |
 | CPU cycle timing | Wait states (PM/DM) for this board are unknown. The core counts instructions instead. |
 | nRF51822 firmware | Not dumped. `NordicBridge` models only the documented Nordic replies. The SPI link framing is inferred (above), but the nRF's side of it (what `03 19 01`, sent repeatedly by the GP, means; replies; timing) is unknown. |
-| LCD panels, motor/encoder, sensors, antenna LED driver, sleep-mask port | No controller or part documentation. (Sensor *inputs* can be driven with `--input`; see "Inputs".) |
+| LCD panels, motor encoder and home switch, antenna LED driver, sleep-mask port | No controller or part documentation. The daughterboard link is modelled for the touch pads and the cam motor's moves and busy bit (see "Inputs"); stalls, homing and the LED are not, and other writes are only recorded. |
 | SPI OTP/security register, RDDMC | Their contents aren't documented. |
 | NAND/SPI timing, bit errors, wear | Not modelled: operations complete instantly and ECC always reports "no error". |
 
@@ -232,7 +379,9 @@ These are in the code comments too:
 furbyemu nand-info <nand_raw.bin>              # NAND ID/status via command cycles, FTL + FAT summary
 furbyemu ls  <nand_raw.bin> [path]             # list FAT32 directory (rebuilt through the FTL)
 furbyemu cat <nand_raw.bin> <path> <out>       # extract one file
-furbyemu dlc <file>                            # DLC / slot section table
+furbyemu dlc <file>                            # DLC / slot section table, sound clips, cels, Adler-32
+furbyemu dlc-build OUT.dlc (--base IN.dlc | --firmware GameCode.bin|PACK.fcrom)
+              [--clip N=F.wav]... [--cel N=F.png[@PAL]]... [--section NAME=FILE]...   # make a DLC
 furbyemu spi-info <spi.bin>                    # RDID via command cycles + blank/garbage check
 furbyemu soc-reset                             # SoC reset without boot ROM; shows the unmapped vector read
 furbyemu boot [--nand raw.bin] [--spi spi.bin | --spi-from-image GameCode.bin] [--sdram-cs N]
@@ -317,8 +466,26 @@ Official Furby Wiki's "Furby Connect/Production Test Mode" page describes for a 
 battery-pack plate to the top-left battery contact; re-touch it to step through A01–A21). Viewer: **T**
 (mode A, scripted), **Shift+T** (window; then 7/6/5/1–4), **7** steps tests. CLI: `--test-mode A|B|C|D`.
 The motor controller (3-wire bit-banged link: CS IOC10, clock IOC6, data out IOC7, data in IOC8;
-command `0x70` = read status, `0x73` = write command) is **not modelled**: status always reads 0
-("not moving"), so tests that move or check the motor (A02, A10–A12, B02) can't pass.
+command `0x70` = read status, `0x20` = move, `0x73` = control) is modelled only as far as moves and the
+busy bit (see "Inputs"); homing, the encoder and stalls are not, so the factory motor tests (A02, A10–A12,
+B02) still can't be expected to pass.
+
+### Real Bluetooth LE (BlueZ GATT server)
+
+`ble::GattServer` (`include/furby/ble_gatt_server.h`, Linux, GIO) registers the Fluff service with
+BlueZ (`GattManager1.RegisterApplication`) and an advertisement (`LEAdvertisingManager1`) with the
+local name "Furby" and the Fluff service UUID, which is what bluefluff and furby-web-bluetooth look for.
+It runs its own GLib loop; client writes are queued and handled on the emulator thread:
+GeneralPlusWrite → `queue_app_write`, NordicWrite → `NordicBridge` (reply on NordicListen), FileWrite →
+`queue_file_data` (+ `09 02` on NordicListen every two packets when ACKs are on; cadence inferred).
+GeneralPlusListen notifications are the firmware's channel-0 packets. `furbyemu boot … --ble-server
+hci0`, `furbulator --ble-server hci0` or Tools → Bluetooth → LE Server.
+
+Tested with BlueZ's virtual controllers (`btvirt -L -l2`, hci0 = Furby, hci1 = phone; bluetoothd doesn't
+create a Device1 for its own other adapter, so the phone side used `gatttool -i hci1` over a direct LE
+connection): all eight Fluff characteristics with the right properties; `FE` → `FE 04`, NordicWrite `01`
+→ `01 19 00 00 00`, `20 06` → ImHere, `20 02` → `20 04`; DLC upload of `hacked.dlc` through FileWrite
+(7,058 write-without-response packets) → `24 02`, `24 05` after 8.6 s, 3,529 packet ACKs.
 
 ### DLC upload (inferred link format, checked on the firmware)
 
@@ -334,9 +501,34 @@ FileReceivedOk (4.5 s emulated in fast mode; ~35 s at the app's 20 bytes / 5 ms)
 in slot 13 (`72` → filled `0x2080`); `60 0D` → `DC 0D 01`, `61` → `DC 0D 02`, then active `0x2080`;
 `73 0D` returns the name (`HACKED.D`) and size `02 27 56`. It is written to NAND: after saving the NAND
 and booting from it, slot 13 is still filled and active. DLC content plays through action input 75
-(bluefluff). CLI: `--dlc-upload SECONDS:FILE[:fast]` (furbyemu and furbulator). GUI: Bluetooth console →
+(bluefluff). CLI: `--dlc-upload SECONDS:FILE[:fast]` (furbyemu and furbulator). GUI: Bluetooth →
 DLC (path, fast/app pace, progress, slot table from `72`, info/load/activate/deactivate/delete), or drop
-a `.dlc` on the window.
+a `.dlc` on the window. The panel reads the slot table before and after an upload and sets its Slot field to
+the slot that filled (13 on the bundled ROM; slot 7 holds an active factory DLC, which is what input 75
+plays until the new one is activated). Fast is the default; the app's pace is ~4 kB/s, minutes for a
+Connect World DLC. `DC` replies are decoded from the firmware (`F_05DA1A`, called by the 60/61/62
+handlers): `[DC][slot][status]`, status 1 loaded, 2 activated, 3 deactivated, 4 failed (Load: no file
+for that slot; Activate: nothing loaded).
+
+### Automatic DLC injection and the DLC builder
+
+`ble::DlcInjector` does the whole job: `72` / `73` slot survey, deactivate the active DLC (its
+extracted files leave `A:\Downloads`, which the load needs room for), delete slots holding the same
+name, delete a slot if none is free and big enough (0–1: 2 MB, 2–7: 1 MB, 8–13: 512 KB), upload, find
+the slot that filled, check its length and the Adler-32 the Furby reports, load (`60`, `DC NN 01`),
+activate (`61`, `DC NN 02`). The firmware computes the Adler-32 itself; it matched every upload.
+CLI: `--dlc-inject SECONDS:FILE[:slow][:noactivate][:keep]` (furbyemu), `--dlc-inject SECONDS:FILE[:fast]`
+(furbulator). GUI: Bluetooth → DLC → Inject, or drop a `.dlc` on the window.
+`furby::dlcedit` / `furbyemu dlc-build` make the DLC: replace sound clips from WAV files (any rate,
+encoded to G.722.1; clips keep their length), cels from 64×64 PNGs (nearest colours of a palette),
+whole sections, or wrap a GameCode as a firmware DLC (byte-identical to `fu001680.dlc` for the stock
+GameCode). GUI: DLC → Build a DLC. Guide and findings: [`bonus/dlc-injection.md`](../bonus/dlc-injection.md).
+
+**Firmware update model (inferred, `FurbyMachine::select_boot_image`, `--no-fw-update` turns it off):**
+before every boot, while `A:\Downloads\Flags.bin` holds `P`, the boot ROM gets
+`A:\Downloads\DLCCode.bin` in place of the boot flash's image. Activating a firmware DLC writes the
+flag and resets; deactivating deletes it and resets, which only makes sense if the boot depends on it.
+Nothing in GameCode reads them and the real boot flash is undumped, so this step is a model.
 
 ### Sleep mask and personalities (inferred from the firmware)
 
@@ -362,7 +554,13 @@ Names are verified against the firmware's asset-path table at `0x09779A`, with
 6 Popstar, 7 DLC. `F_0864E5` indexes it as `0x097766 + (personality + 2) * 26`.
 The order of names in a voltage list does not establish firmware IDs.
 
-`FurbyMachine::set_sleep_mask(entry)` drives IOE15 and answers those conversions. Checked: entry 4
+`FurbyMachine::set_sleep_mask(entry)` answers those conversions and pulls IOE15 high only while the
+firmware drives IOB15 high: `F_080C80` sets IOB15 to output high and IOE15 to a pulled-down input before
+it reads, and IOB15 low afterwards, so IOB15 is taken as the mask's supply (inferred, as in
+`docs/hardware-review.md` §J5). At reset every pin is an input, so a mask fitted at power-on no longer
+sets off the internal ROM's IOE15 strap check (high = USB service loop): before this, the real boot ROM
+never started the firmware with a mask on. Checked (`furby_tests`): Popstar fitted at power-on boots
+to wake-up (mode 2) and is reported (`MaskAdded`), sleep fitted at power-on goes to mode 10. Checked: entry 4
 sets the personality variable `0x4FDF` (shown as `Personality=` on the debug page) to 4 within 0.5 s,
 the eyes switch to different animations, and removing the mask returns it to 0 (`furby_tests`). The sleep
 entry switches to mode 10 (about 1.5 s after fitting). The personality switch also resets the mood stats
@@ -401,6 +599,62 @@ no real Bluetooth radio: commands come from `--gp-cmd`, the viewer console or th
   IOA12 = tongue, IOA13 = tail, IOB14 = test contact (a plate in the battery pack, touched to the
   battery). Earlier notes: the sampler only reacts outside modes 2, 8 and 9: two or more of IOA8–11 held together, IOA12+IOA13 held together (that path ends in an endless loop, probably power-off), an IOA13 press (`F_08D327`). A separate routine (`0x073ED4`) packs the six bits into a sensor mask (IOA13 → `0x10`, IOA12 → `0x20`, IOA9 → `0x40`, IOA11 → `0x80`, IOA10 → `0x100`, IOA8 → `0x200`). The furbhax slides list tickle/pet sensors, a tongue switch and an antenna joystick, but no pin mapping.
 - In mode 2 (the first 35 s) presses are debounced and read but ignored; this is the firmware's behaviour, not a missing peripheral.
+- **Capacitive touch pads (head, tummy, left side, right side)** sit on the daughterboard, behind a 3-wire
+  link the firmware bit-bangs on port C (`Daughterboard`, `include/furby/daughterboard.h`): IOC10 chip
+  select, IOC6 clock, IOC7 data out, IOC8 data in. A transaction is one command byte, then bytes written
+  (`F_0708E0`) or read (`F_07095A`), MSB first, data valid on the rising clock edge. Command `C0` reads the
+  pads: bit 0 head, 1 tummy, 2 left, 3 right. That comes from the firmware's own "TEST MODE - IO" screen
+  (`F_086224`), which labels each result `HeadCap`, `TummyCap`, `LeftCap`, `RightCap`. The input sampler
+  (`F_0618B9`) polls `C0` twice a second when `0x4374` is set and keeps an armed bit per pad in `0x4E87`:
+  - head → `F_091D36`;
+  - tummy → `F_0905B2`;
+  - left → `F_0907B5` and right → `F_09087D`, each after a hold of more than 100 ticks;
+  - left and right together → `F_090819`.
+
+  Checked in the emulator, touching at 45 s against an untouched control (silent): each pad starts its own
+  reaction script with sound. Head runs `005FE633`, tummy `005FE6E8`, either side `005FE7AA`, both sides
+  `005FE838`.
+
+  Which commands read is not encoded in the byte: the read set comes from the firmware's per-command
+  routines (`F_070000`–`F_0707D9`). Unknown registers read 0, as before the model existed. Writes are
+  recorded (`Daughterboard::written`): `31` is 3 bytes updated hundreds of times a minute (probably the
+  antenna LED colour), `73` is a motor control command (`02` after a stall, `20` at start-up) and `20`
+  moves the cam motor (below).
+
+  Controls:
+  - GUI: keys **8** head, **9** tummy, **0** left, **-** right (0 and - together = both sides), or the
+    Controls buttons; Firmware state shows the pads and what the firmware read.
+  - CLI: `furbyemu --touch head|tummy|left|right|sides@T0-T1`.
+
+- **Cam motor** (`Daughterboard`, `include/furby/daughterboard.h`). One motor moves the eyelids, ears and
+  beak through a cam; the factory test calls it "Cam Motor" ("GOTO HOME POS", "Home Not Found", "Motor
+  Stall", "Position %d"). From the firmware's motor-script player (`F_088F0F`, `F_088FDB`, `F_089081`):
+  - scripts are the personalities' `.MTR` files (Base: 146, Generic: 200), a table of offsets and then
+    16-bit steps: bits 0–9 = time to the next step (×10 ticks), bits 10–13 = cam position (0–11, a
+    loop), bits 14–15 = how to get there, sent as `20 DP`: 1 normal, 2 clockwise, 3 counter-clockwise
+    (the factory "Manual Motor" test steps with `20 2P` / `20 3P`; docs/hardware-review.md §8), or 3 = end;
+  - status `70`: bit 0 = still moving (at the end of a script the player waits for it), bit 1 = stall
+    (the player sends `73 02` and retries; after 10 stalls it calls `F_0919C5(1)`), bit 7 read at `0x07BA7A`.
+
+  Seen in a boot-to-sleep run (`20` writes against firmware mode): awake scripts come to rest at position
+  3 and use 0–5 and 11; falling asleep goes to 6, alternates 8 / 7 (snoring) and stops at 10 before the
+  power-off; wake-up starts at 8 / 10 and then goes 0, 11, 0, 3. The model moves the cam at a fixed time
+  per position (100 / 60 / 40 ms by the high nibble: an assumption from before the hardware review showed
+  the nibble is a direction; the model also still treats the positions as a line), sets status bit 0 until it arrives,
+  never stalls, keeps bit 7 at 0 and starts at position 10 (where sleep left it). With the busy bit the
+  firmware now waits for the cam: the same command sequence as before, the power-off 0.15 s later.
+
+  Still not modelled: homing, the encoder, stalls.
+
+  **Eyelids: open question, not drawn.** A Furby Connect has physical eyelids over the LCDs (an iFixit
+  question about a 2016 Furby Connect has them "stuck closed" after "the thing that moves the eyes, and the
+  actual eyelid itself, got detached"). How they relate to the rest is not understood yet:
+  - which cam positions move the lids, and how far, isn't documented anywhere found so far;
+  - the eye art draws lid states itself (drowsy eyes with the top cut off by a lid line, a thin "^" for a
+    blink, round eyes when open), and in a boot-to-sleep run those don't follow the cam position: round
+    open eyes at position 10, a blink at 4, drowsy eyes at 0, 1, 7 and 8.
+  Two attempts were dropped: lids from a guessed cam mapping (positions 6–10 closed) and lids synced to the
+  art's lid line. A measurement on a real toy (cam position against lid position) would settle it.
 
 ### Audio
 

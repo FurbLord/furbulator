@@ -15,13 +15,34 @@ power-off and Bluetooth app commands including DLC uploads.
 - **Both eyes, sound, microphone.** Live audio; a live microphone or a WAV file as input.
 - **Inputs.** Antenna, tongue, tail, accelerometer (tilt, upside down, shake), sleep mask.
 - **Bluetooth.** A console that sends the official app's commands, with replies decoded (bluefluff
-  names). DLC upload, load and activate.
+  names). DLC upload, load and activate. On Linux the emulator can also advertise as a real
+  Bluetooth LE "Furby", so phone apps and web tools can connect to it.
 - **Debugger.** CPU (registers, stepping, breakpoints), memory viewer/editor, I/O registers, firmware
   state.
+- **Static glitch tools.** A live detector for the "static glitch" (junk script, decoder overflow, flash
+  map destroyed), a way to force it, and a repair that needs no reboot. Mod ROMs that guard against
+  it are described in `docs/mod-rom.md`.
+- **Fun panel (F3).** Controlled glitches while the toy keeps working: eye and sound corruption, and
+  NAND / firmware corrupters with undo.
 - **ROM packs.** One `.fcrom` file holds everything the emulator needs. `furbulator-romc` builds one
   from a NAND dump. A ready-made pack is attached to each release (see *Running*).
+- **ROM Creator.** `furbulator-creator` mods ROM packs: eye art, sprites, palettes, sounds, and the
+  firmware in C or assembly, with a built-in test Furby (`docs/rom-creator.md`).
+- **DLC injection.** Build DLCs from your own sounds and art, or wrap a modded firmware, and inject
+  them over the emulated Bluetooth link (`docs/dlc-injection.md`).
 
 See `NOTICE.md` for the disclaimer and third-party notices.
+
+## Downloads (itch.io builds)
+
+Ready-to-run builds include the programs, the ROM pack, the firmware-as-C files the ROM Creator uses,
+and the docs. Unpack and start `furbulator` (or `furbulator-creator`); the itch.io app offers both.
+
+- **Windows:** 64-bit; one self-contained `.exe` per program, nothing else to install.
+- **Linux:** x86_64 with glibc 2.38 or newer (Ubuntu 24.04, Linux Mint 22, Debian 13, Fedora 39 and
+  later). SDL2 and the C++ runtime are built in; X11 or Wayland and PulseAudio, PipeWire or ALSA are
+  used if present. The Bluetooth LE server needs GLib (installed on practically every desktop).
+  For older distributions, build from source (below).
 
 ## Building
 
@@ -30,7 +51,7 @@ compiles SDL2 2.30.9 by itself (internet needed once). Everything else is bundle
 
 ### Linux
 ```
-sudo apt install build-essential cmake libsdl2-dev   # libsdl2-dev is optional
+sudo apt install build-essential cmake libsdl2-dev libglib2.0-dev   # both -dev packages optional
 cmake -S . -B build
 cmake --build build -j
 ./build/furbulator
@@ -95,10 +116,39 @@ Windows `%APPDATA%\furbulator\furbulator\`).
 | R / Shift+R | reboot (keeps the Furby's memory) / reboot with fresh memory |
 | T / Shift+T | factory test mode A / test mode selection |
 | Space / F / Tab / S / M | pause / speed limit / engine view / screenshot / mute |
-| F1 / Ctrl+Q | key list / quit |
+| F1 / F2 / F3 | key list / game controls / Fun panel |
+| Ctrl+O / Ctrl+B / Ctrl+, / Ctrl+Q | open a ROM pack / Bluetooth / settings / quit |
 
-Everything is also in the menus. **Tools → Bluetooth console** sends app commands and uploads DLCs.
+These are the defaults: every key can be changed in **Settings → Keys** (click it, press the new key;
+Esc cancels, Backspace removes it), and **Help → Keyboard Shortcuts** lists the current ones.
+
+Everything is also in the menus. **Tools → Bluetooth** (or the Bluetooth button on the toolbar) sends app commands and installs DLCs.
 **Debug** has the CPU, memory, I/O and firmware-state windows.
+
+## Real Bluetooth (Linux)
+
+**Tools → Bluetooth → LE Server → Start** (or `furbulator --ble-server hci0`) makes
+the emulator advertise on this computer's Bluetooth adapter as **"Furby"**, with the same GATT service
+as the toy. Then you can connect to it the way you would to a real Furby Connect:
+- from a phone with the official app;
+- with bluefluff;
+- with the furby-web-bluetooth page in a Chromium browser on another device.
+
+App commands, notifications, NordicWrite replies and DLC uploads (FileWrite, with packet ACKs) are
+passed between the client and the emulated firmware.
+
+It needs BlueZ (`bluetoothd` running) and an adapter that supports the LE peripheral role; most USB
+Bluetooth 4.0+ adapters and built-in cards do. Windows builds don't have it yet. It was tested with
+BlueZ's virtual controllers (`btvirt`): with a second controller acting as the phone, version queries,
+ImHere, app mode and a full DLC upload (141 KB, `24 05` FileReceivedOk) worked.
+
+## ROM Creator
+
+`furbulator-creator [PACK.fcrom]` opens a ROM pack for modding, in the style of the classic SNES ROM
+editors: eye-art cels and sprites, palettes, sound clips (WAV in and out), animation editing, the
+firmware as C or assembly, restore points and `.fcpatch` patches. **Test** boots the modded pack in a
+built-in emulator. See `docs/rom-creator.md`. A modded firmware can go to an emulated Furby as a
+firmware DLC (`docs/dlc-injection.md`).
 
 ## ROM compiler
 
@@ -125,8 +175,9 @@ labelled as such in the source:
 - the sleep-mask readings;
 - the wake-up source after power-off.
 
-The motor controller (ears, eyelids, beak) is not emulated, so factory tests of the motor cannot
-pass. Graphics blending is not emulated. Speed is about real time on a 2011 desktop CPU.
+The cam motor (ears, eyelids, beak) is modelled only as far as its moves and the busy flag the
+firmware waits on; nothing is drawn for it yet (how the eyelids follow it isn't known). Homing and
+stalls are not emulated, so factory tests of the motor cannot be expected to pass. Graphics blending is not emulated. Speed is about real time on a 2011 desktop CPU.
 `docs/technical-notes.md` has the full research notes.
 
 ## Q&A

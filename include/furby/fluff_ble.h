@@ -126,6 +126,88 @@ class DlcUploader {
   uint8_t result_ = 0;
 };
 
+// Automatic DLC injection: everything between "here is a .dlc" and "it is active", as the app does
+// it (furby-web-bluetooth fetchAndUploadDLC, bluefluff doc/flashdlc.md), with the slot housekeeping
+// done for you:
+//   1. survey: 72 (slot bitmaps: [3..4] filled, [7..8] active, big-endian) and 73 NN for each filled
+//      slot (name[8] at 2, length[3] at 10, Adler-32 at 13);
+//   2. make room: deactivate the active DLC (62 NN; that deletes its files from A:\Downloads, which a
+//      load needs room for), delete slots holding a DLC of the same name (74 NN) and, if no empty slot
+//      is big enough, the smallest other filled slot that is (slots 0-1 hold 2 MB, 2-7 1 MB, 8-13 512 KB:
+//      the T2000k / A1000k / A500k files of A:\Slots);
+//   3. upload (DlcUploader);
+//   4. find the slot that became filled (72) and check it (73: length, and Adler-32 when the Furby
+//      reports one);
+//   5. load (60 NN, wait DC NN 01) and activate (61, wait DC NN 02).
+// A firmware DLC resets the chip after activation (watchdog, gpl_watchdog.h): call on_chip_reset();
+// that ends the injection. Feed every GeneralPlusListen notification to on_listen() and call pump()
+// regularly with the emulated time.
+class DlcInjector {
+ public:
+  enum class Phase { Idle, Survey, Clearing, Uploading, Locating, Loading, Activating, Done, Failed };
+  struct Options {
+    bool fast = true;            // DlcUploader fast mode
+    bool activate = true;        // load + activate after the upload
+    bool make_room = true;       // deactivate / delete as described above
+    double step_timeout = 20.0;  // seconds to wait for each reply
+    // Firmware DLCs: the stock load handler (60 NN) replies DC NN 01 whether or not the copy to
+    // A:\Downloads\DLCCode.bin worked (a full file system leaves a short or empty file), and
+    // activating then stages that broken image. Where the NAND can be read (the emulator), set this:
+    // called after "loaded" with the payload size, it says whether DLCCode.bin really has it; false
+    // stops before 61. Over a real Bluetooth link there is no way to check, and the log says so.
+    std::function<bool(uint32_t payload_size, std::string* why)> check_staged;
+  };
+  struct Slot {
+    bool filled = false, active = false, info = false;
+    std::string name;  // 8 characters (the announced name without ".DLC")
+    uint32_t length = 0, adler = 0;
+  };
+  static constexpr int kSlots = 14;
+  static uint32_t slot_capacity(int slot) { return slot < 2 ? 2u << 20 : slot < 8 ? 1u << 20 : 1u << 19; }
+
+  bool start(NordicSpiLink& link, std::vector<uint8_t> dlc, const std::string& name12, const Options& opt, double now);
+  void on_listen(const Packet& p, double now);
+  void on_chip_reset(double now);
+  void pump(NordicSpiLink& link, double now);
+  void cancel(const std::string& why);
+
+  Phase phase() const { return phase_; }
+  bool busy() const { return phase_ != Phase::Idle && phase_ != Phase::Done && phase_ != Phase::Failed; }
+  int slot() const { return slot_; }
+  bool firmware() const { return firmware_; }
+  const Slot& slot_info(int i) const { return slots_[i]; }
+  const DlcUploader& uploader() const { return up_; }
+  std::string status() const;
+  std::vector<std::string> log;  // one line per step, newest last
+  std::function<void(const std::string&)> on_log;
+
+ private:
+  enum class Wait { None, Slots, SlotInfo, Dc, Delete, Upload, Settle };
+  void say(const std::string& s);
+  void fail(const std::string& s);
+  void send(NordicSpiLink& link, Packet p, Wait w, double now);
+  void next_step(NordicSpiLink& link, double now);
+  bool parse_slots(const Packet& p);
+
+  Phase phase_ = Phase::Idle;
+  Options opt_;
+  std::vector<uint8_t> dlc_;
+  std::string name12_;
+  bool firmware_ = false;
+  uint32_t payload_ = 0;  // firmware DLC: size of its DLCCode.bin section
+  Slot slots_[kSlots];
+  uint16_t filled_before_ = 0;
+  int info_next_ = 0, slot_ = -1;
+  int dc_slot_ = -1;
+  uint8_t dc_want_ = 0;
+  std::vector<int> deletes_;
+  Wait wait_ = Wait::None;
+  double deadline_ = 0, settle_until_ = 0;
+  bool got_ = false;  // the awaited reply arrived
+  Packet reply_;
+  DlcUploader up_;
+};
+
 // Helpers that build documented GeneralPlusWrite packets.
 Packet gp_antenna_color(uint8_t r, uint8_t g, uint8_t b);
 Packet gp_trigger_specific(uint8_t input, uint8_t index, uint8_t subindex, uint8_t specific);

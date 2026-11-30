@@ -42,6 +42,16 @@ class GplAdc : public GplIoHandler {
   std::function<uint16_t()> mic;            // next microphone sample (offset binary)
   std::function<uint16_t(unsigned)> linein;  // manual conversion of channel CHSEL
   uint64_t samples = 0, overflows = 0;
+  // System reset: FIFO and registers back to their initial values (statistics kept).
+  void reset() {
+    fifo_.fill(0);
+    head_ = count_ = 0;
+    setup_ = 0;
+    madc_ctrl_ = 0x0080;
+    madc_data_ = 0;
+    as_ctrl_ = 0;
+    last_ = 0x8000;
+  }
 
  private:
   void update_flag();

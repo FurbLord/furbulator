@@ -99,6 +99,11 @@ const char* section_name(uint32_t type) {
     case Section::SpiImage: return "SPI image (GameCode.bin)";
     case Section::InternalRom: return "internal ROM";
   }
+  switch (type) {  // written by the ROM editor (rom_editor.h)
+    case 6: return "patch script (ROM editor)";
+    case 7: return "original GameCode (ROM editor)";
+    case 8: return "editor settings (ROM editor)";
+  }
   return "unknown";
 }
 

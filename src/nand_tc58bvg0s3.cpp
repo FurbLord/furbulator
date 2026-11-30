@@ -73,6 +73,7 @@ void NandTc58bvg0s3::command(uint8_t cmd) {
         out_idx_ = col_;
         mode_ = Mode::Data;
         copyback_ = (cmd == 0x35);
+        if (on_page_read) on_page_read(row_);
       }
       pending_ = Pending::None;
       break;
@@ -103,6 +104,7 @@ void NandTc58bvg0s3::command(uint8_t cmd) {
       if (pending_ == Pending::Program || pending_ == Pending::ColIn) {
         fail_ = false;
         if (!wp_low_) {  // programming can only clear bits
+          ++pages_programmed;
           uint8_t* p = mem_.data() + size_t(row_) * kPageSize;
           for (unsigned i = 0; i < kPageSize; ++i) p[i] &= reg_[i];
         }
@@ -119,6 +121,7 @@ void NandTc58bvg0s3::command(uint8_t cmd) {
         const unsigned page = addr_[0] | (addr_[1] << 8);
         const unsigned block = page / kPagesPerBlock;
         fail_ = false;
+        if (!wp_low_) ++blocks_erased;
         if (!wp_low_)
           std::fill_n(mem_.begin() + std::ptrdiff_t(size_t(block) * kPagesPerBlock * kPageSize),
                       size_t(kPagesPerBlock) * kPageSize, 0xFF);
