@@ -1,5 +1,5 @@
 > [!IMPORTANT]
-> This contains a development build. The latest stable version is available on [itch.io](https://furblord.itch.io/furbulator).
+> This repository contains an older port of Furbulator. The latest version is available on [itch.io](https://furblord.itch.io/furbulator).
 
 # furbulator
 
@@ -36,7 +36,8 @@ See `NOTICE.md` for the disclaimer and third-party notices.
 ## Downloads (itch.io builds)
 
 Ready-to-run builds include the programs, the ROM pack, the firmware-as-C files the ROM Creator uses,
-and the docs. Unpack and start `furbulator` (or `furbulator-creator`); the itch.io app offers both.
+and the docs. (The firmware-as-C files are not in this repository for now; without them the ROM Creator's
+Firmware window has no C reference views, everything else works.) Unpack and start `furbulator` (or `furbulator-creator`); the itch.io app offers both.
 
 - **Windows:** 64-bit; one self-contained `.exe` per program, nothing else to install.
 - **Linux:** x86_64 with glibc 2.38 or newer (Ubuntu 24.04, Linux Mint 22, Debian 13, Fedora 39 and

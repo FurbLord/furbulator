@@ -11,3 +11,5 @@ CMakeUserPresets.json
 furbulator_*.ppm
 # build logs (tools/make_itch.sh)
 *.log
+# the firmware as C (ROM Creator reference views): in the itch.io builds, not in the repository for now
+firmware-c/
